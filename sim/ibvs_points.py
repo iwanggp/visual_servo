@@ -3,9 +3,14 @@
 一个可以在空间里自由飞的相机，看着世界里固定的 4 个点（一个正方形的四个角）。
 目标：让这 4 个点在画面里走到指定位置。没有机械臂，没有渲染，只有数学。
 
-运行（在项目根目录）：
+运行（在主仓库根目录下；脚本自己按文件位置找 robot/，从哪个目录运行都可以）：
     ../g1_isaacsim/.venv-isaacsim6/bin/python sim/ibvs_points.py
+这个相对路径只在主仓库目录下存在。在 git worktree 里要换成 Isaac Python 的绝对路径，
+也就是主仓库旁边的 g1_isaacsim/.venv-isaacsim6/bin/python。
 图片存到 docs/图/。
+
+提前退出：点跑到相机后面、相机离目标太远、画面误差比起始大很多、或速度算出无穷大时，
+仿真会停下来并打印原因，不会带着发散的结果照常跑完。
 """
 import os
 import sys
@@ -30,6 +35,11 @@ plt.rcParams["axes.unicode_minus"] = False
 DT = 0.02      # 每步 0.02 秒，相当于 50 帧/秒
 STEPS = 600    # 一共 12 秒
 GAIN = 0.5
+
+# 提前退出的门槛。正常收敛的三种情况离这些门槛都很远（最远只退到约 2 米，误差只降不升）。
+MIN_DEPTH = 0.01     # 米。点的深度小于它，就当作跑到相机后面、画面里看不到了
+MAX_DISTANCE = 10.0  # 米。相机离目标正方形中心超过它，判为超限
+ERR_BLOWUP = 10.0    # 画面误差超过起始误差的这么多倍，判为发散
 
 # 世界里的 4 个点：边长 0.2 米的正方形，放在 z=0 的平面上
 SQUARE = 0.1 * np.array([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], dtype=float)
@@ -63,24 +73,64 @@ Z_GOAL = 0.5
 
 
 def run(R0, t0, depth="true"):
-    """从初始姿态 (R0, t0) 跑一次。depth='true' 用真实深度，'goal' 一直用目标处的深度。"""
+    """从初始姿态 (R0, t0) 跑一次。depth='true' 用真实深度，'goal' 一直用目标处的深度。
+
+    返回 (记录, 提前退出的原因)。跑满 STEPS 步时原因是 None。
+    """
     R, t = R0.copy(), t0.copy()
     log = {"xy": [], "err": [], "vel": [], "pos": []}
-    for _ in range(STEPS):
+    reason = None
+    for step in range(STEPS):
         P = to_cam(R, t, SQUARE)
-        if np.any(P[:, 2] <= 0.01):
-            break  # 点跑到相机后面了，画面里已经看不到
+        if not np.all(np.isfinite(P)):
+            reason = "相机位姿算出了无穷大或非数"
+        elif np.any(P[:, 2] <= MIN_DEPTH):
+            reason = f"有点跑到了相机后面或贴到镜头上（最小深度 {P[:, 2].min():.3f} 米），画面里已经看不到"
+        elif np.linalg.norm(t - SQUARE.mean(axis=0)) > MAX_DISTANCE:
+            reason = (f"超限：相机离目标 {np.linalg.norm(t - SQUARE.mean(axis=0)):.3g} 米，"
+                      f"超过上限 {MAX_DISTANCE:g} 米")
+        if reason:
+            break
         xy = project(P)
         Z = P[:, 2] if depth == "true" else Z_GOAL
         v, e = control(xy, XY_GOAL, Z, GAIN)
+        err = np.linalg.norm(e)
+        if not np.all(np.isfinite(v)):
+            reason = "速度指令算出了无穷大或非数"
+        elif log["err"] and err > ERR_BLOWUP * log["err"][0]:
+            reason = f"发散：画面误差 {err:.3g} 超过起始误差 {log['err'][0]:.3g} 的 {ERR_BLOWUP:g} 倍"
+        if reason:
+            break
         log["xy"].append(xy)
-        log["err"].append(np.linalg.norm(e))
+        log["err"].append(err)
         log["vel"].append(v)
         log["pos"].append(t.copy())
         # 相机按自己坐标系里的速度走一小步
         t = t + R @ v[:3] * DT
         R = R @ exp_rot(v[3:] * DT)
-    return {k: np.array(val) for k, val in log.items()}
+    if reason:
+        reason = f"第 {step} 步（{step * DT:.2f} 秒）{reason}"
+    return {k: np.array(val) for k, val in log.items()}, reason
+
+
+def summarize(title, log, reason):
+    """打印一次运行的数值结果；提前退出时打印原因。"""
+    n = len(log["err"])
+    if n == 0:
+        print(f"{title}: 一步都没走。提前退出：{reason}")
+        return
+    end_pos_err = np.linalg.norm(log["pos"][-1] - T_GOAL)
+    radius = np.linalg.norm(log["xy"], axis=2)
+    print(f"{title}: 步数 {n}, 画面误差 {log['err'][0]:.3f} -> {log['err'][-1]:.2e}, "
+          f"结束时（{n * DT:.2f} 秒）位置偏差 {end_pos_err * 1000:.3f} 毫米, "
+          f"高度范围 {log['pos'][:, 2].min():.3f} ~ {log['pos'][:, 2].max():.3f} 米")
+    print(f"    峰值线速度 {np.linalg.norm(log['vel'][:, :3], axis=1).max():.2f} 米/秒, "
+          f"峰值角速度 {np.linalg.norm(log['vel'][:, 3:], axis=1).max():.2f} 弧度/秒, "
+          f"点离画面中心最近 {radius.min():.3f}（起点 {radius[0].min():.3f}）")
+    if reason:
+        print(f"    提前退出：{reason}")
+    else:
+        print(f"    跑满 {STEPS} 步，没有触发提前退出")
 
 
 CASES = [
@@ -98,7 +148,10 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     fig, axes = plt.subplots(len(CASES), 3, figsize=(15, 4.3 * len(CASES)))
     for row, (name, depth_name, R0, t0, depth) in enumerate(CASES):
-        log = run(R0, t0, depth)
+        log, reason = run(R0, t0, depth)
+        summarize(f"{name}（{depth_name}）", log, reason)
+        if len(log["err"]) == 0:
+            continue
         time = np.arange(len(log["err"])) * DT
         title = f"{name}（{depth_name}）"
 
@@ -128,10 +181,6 @@ def main():
         ax.legend(loc="best")
         ax.grid(alpha=0.3)
 
-        final_pos_err = np.linalg.norm(log["pos"][-1] - T_GOAL)
-        print(f"{title}: 步数 {len(time)}, 画面误差 {log['err'][0]:.3f} -> {log['err'][-1]:.2e}, "
-              f"最终位置偏差 {final_pos_err * 1000:.3f} 毫米, "
-              f"高度范围 {log['pos'][:, 2].min():.3f} ~ {log['pos'][:, 2].max():.3f} 米")
     fig.tight_layout()
     path = os.path.join(out_dir, "阶段2_ibvs点特征.png")
     fig.savefig(path, dpi=110)

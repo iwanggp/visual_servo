@@ -19,10 +19,25 @@ def project(points_cam):
 def interaction_matrix(xy, Z):
     """点特征的交互矩阵 L（2N×6），满足  ṡ = L · v_c。
 
-    xy: N×2 归一化图像坐标；Z: 每个点的深度（N 个数，或一个数给所有点用）。
+    xy: N×2 归一化图像坐标。
+    Z: 每个点的深度，即沿光轴方向的距离（相机坐标系里的 Z 分量，不是点到相机的直线距离）。
+       可以给 N 个数（形状 (N,) 或 (N,1)），也可以给一个数让所有点共用。
+       必须是有限的正数：Z ≤ 0 表示点在相机后面或镜头平面上，公式不再有意义，
+       这时抛 ValueError，而不是悄悄算出错的或无穷大的结果。
     """
     xy = np.asarray(xy, dtype=float)
-    Z = np.broadcast_to(np.asarray(Z, dtype=float), (len(xy),))
+    if xy.ndim != 2 or xy.shape[1] != 2:
+        raise ValueError(f"xy 应当是 N×2，实际形状是 {xy.shape}")
+    n = len(xy)
+    Z = np.asarray(Z, dtype=float)
+    if Z.size == 1:
+        Z = np.full(n, Z.item())
+    elif Z.size == n and Z.shape in ((n,), (n, 1)):
+        Z = Z.reshape(n)
+    else:
+        raise ValueError(f"Z 应当是一个数或 {n} 个数，实际形状是 {Z.shape}")
+    if not np.all(np.isfinite(Z)) or np.any(Z <= 0):
+        raise ValueError(f"深度 Z 必须是有限的正数，实际是 {Z}")
     rows = []
     for (x, y), z in zip(xy, Z):
         rows.append([-1 / z, 0, x / z, x * y, -(1 + x * x), y])
@@ -33,6 +48,7 @@ def interaction_matrix(xy, Z):
 def control(xy, xy_goal, Z, gain=0.5):
     """控制律  v_c = -λ · L⁺ · e，其中 e = s - s*。
 
+    Z 的要求见 interaction_matrix（必须是有限的正数，否则抛 ValueError）。
     返回 (相机速度 6 维, 误差向量 2N 维)。
     """
     e = (np.asarray(xy, dtype=float) - np.asarray(xy_goal, dtype=float)).ravel()
