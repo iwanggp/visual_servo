@@ -5,7 +5,8 @@
 - 用中文回答和写文档。
 - main分支必须是保护的，不能直接push必须是PR方式合并上去的。
 - `robot/` 放控制算法，写成不依赖具体硬件的纯计算（输入图像特征或位姿，输出速度指令）。
-- `sim/` 放 Isaac Sim 脚本。Isaac 的 Python 在 `../g1_isaacsim/.venv-isaacsim6/bin/python`。
+- `sim/` 放仿真脚本，`usd/` 放能在 Isaac Sim 里播放的场景，`docs/` 放小结和配图。Isaac 的 Python 用绝对路径 `/home/wanggp/wanggp/project/g1_isaacsim/.venv-isaacsim6/bin/python`（在 Orca 的工作区里相对路径 `../g1_isaacsim` 不存在）。
+- 一个阶段的流程：机器人开发改 `robot/` → 仿真同步在 `sim/` 里验证并给出能播放的场景 → 审查独立重跑一遍并提意见 → 问题改完后再问我要不要提 PR。
 - 渲染结果放 `output/`，不提交。
 - **任何 agent 都不发真机运动指令**，也不连展厅 NUC。上真机由人来做。
 - 改了 `robot/` 里的算法，必须在 `sim/` 里跑过并贴出误差曲线或数值，才算做完。
