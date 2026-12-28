@@ -126,7 +126,9 @@ def bake(filename, title, tracks):
     stage.SetFramesPerSecond(FPS)
     world = UsdGeom.Xform.Define(stage, "/World")
     stage.SetDefaultPrim(world.GetPrim())
-    world.GetPrim().SetCustomDataByKey("说明", f"{title}。事后播放数值仿真算好的相机轨迹，不是用渲染图像做闭环。")
+    # 写进文件里的文字只用英文：Isaac 的界面字体显示不了中文
+    world.GetPrim().SetCustomDataByKey("note", f"{title}. Replay of a precomputed trajectory from sim/pbvs_points.py; "
+                                               "rendered images are NOT fed back into the controller.")
     UsdLux.DomeLight.Define(stage, "/World/dome_light").CreateIntensityAttr(350.0)
     sun = UsdLux.DistantLight.Define(stage, "/World/sun")
     sun.CreateIntensityAttr(400.0)
@@ -205,12 +207,12 @@ def main():
     (_, _, R_gen, t_gen, _), _, (_, _, R_rotz, t_rotz, _) = stage2.CASES
     side = np.array([0.8, 0.0, 0.0])   # 并排时第二套场景往 +X 挪 0.8 米
     zero = np.zeros(3)
-    for tag, title, R0, t0 in (("rot150", "绕光轴转 150 度", R_rotz, t_rotz), ("general", "一般情况", R_gen, t_gen)):
+    for tag, title, R0, t0 in (("rot150", "150 deg rotation about the optical axis", R_rotz, t_rotz), ("general", "general case", R_gen, t_gen)):
         logs = {law: stage3.run(R0, t0, law) for law in ("ibvs", "control")}
         assert all(len(log["pos"]) == STEPS for log in logs.values())
-        jobs = [(f"{tag}_ibvs.usda", f"{title}，IBVS（真实深度）", [("ibvs", logs["ibvs"], zero)]),
-                (f"{tag}_pbvs_control.usda", f"{title}，PBVS control（位姿用真值）", [("control", logs["control"], zero)]),
-                (f"{tag}_compare.usda", f"{title}，左 IBVS、右 PBVS control 并排",
+        jobs = [(f"{tag}_ibvs.usda", f"{title}, IBVS (true depth)", [("ibvs", logs["ibvs"], zero)]),
+                (f"{tag}_pbvs_control.usda", f"{title}, PBVS control (true pose)", [("control", logs["control"], zero)]),
+                (f"{tag}_compare.usda", f"{title}, IBVS (left) and PBVS control (right) side by side",
                  [("ibvs", logs["ibvs"], zero), ("control", logs["control"], side)])]
         for filename, full_title, tracks in jobs:
             check(bake(filename, full_title, tracks), tracks)

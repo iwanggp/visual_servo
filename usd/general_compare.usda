@@ -11,7 +11,7 @@
 
 def Xform "World" (
     customData = {
-        string "说明" = "一般情况，左 IBVS、右 PBVS control 并排。事后播放数值仿真算好的相机轨迹，不是用渲染图像做闭环。"
+        string note = "general case, IBVS (left) and PBVS control (right) side by side. Replay of a precomputed trajectory from sim/pbvs_points.py; rendered images are NOT fed back into the controller."
     }
 )
 {

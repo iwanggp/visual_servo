@@ -14,9 +14,11 @@
 可选参数
     --paused            打开后停在第 0 帧，不自动播放
     --shot 目录          验证用：依次把时间轴拨到几个时刻，把每个画面各存一张图到这个目录，然后自己退出
+    --seconds N         验证用：正常播放 N 秒后自己退出
     --headless          验证用：不在屏幕上开窗口（和 --shot 一起用）。自动验证一律带这个参数，免得打扰正在用屏幕的人
 """
 import sys
+import time
 from pathlib import Path
 
 from isaacsim import SimulationApp
@@ -35,6 +37,7 @@ from pxr import UsdGeom  # noqa: E402
 args = sys.argv[1:]
 path = Path(next(a for a in args if a.endswith((".usda", ".usd", ".usdc")))).resolve()
 shot_dir = Path(args[args.index("--shot") + 1]).resolve() if "--shot" in args else None
+run_seconds = float(args[args.index("--seconds") + 1]) if "--seconds" in args else None
 
 
 def pump(n):
@@ -116,10 +119,22 @@ if shot_dir is not None:
 if "--paused" not in args:
     timeline.play()
 print(f"[play] 已打开 {path}，{'暂停' if '--paused' in args else '循环播放'}；关窗口即退出", flush=True)
-ticks = 0
+ticks, t_start = 0, time.time()
 while app.is_running():
     app.update()
     ticks += 1
-    if ticks in (300, 900):   # 打开后报两次时间轴状态，确认确实在走
-        print(f"[play] 播放中：{timeline.is_playing()}，当前 {timeline.get_current_time():.2f} 秒", flush=True)
+    # 时间轴每刷新一次走 1/60 秒，不看实际过了多久；这台机器一秒能刷新一百多次，不限速会播成两倍速
+    time.sleep(max(0.0, t_start + ticks / 60.0 - time.time()))
+    if run_seconds is not None and ticks in (300, 480):   # 验证用：隔 3 秒各存一次三个画面，比较有没有在动
+        check_dir = path.parent.parent / "output" / "阶段3_isaac"
+        check_dir.mkdir(parents=True, exist_ok=True)
+        for name in ["Viewport"] + titles:
+            capture_viewport_to_file(get_viewport_from_window_name(name),
+                                     str(check_dir / f"play_check_{ticks}_{name.replace(' ', '_')}.png"))
+    if ticks % 300 == 0 and ticks <= 3000:   # 打开后报几次时间轴状态，确认确实在走
+        print(f"[play] 已运行 {time.time() - t_start:.0f} 秒，播放中：{timeline.is_playing()}，"
+              f"时间轴 {timeline.get_current_time():.2f} 秒", flush=True)
+    if run_seconds is not None and time.time() - t_start >= run_seconds:
+        print(f"[play] 已运行 {time.time() - t_start:.0f} 秒，按 --seconds 自己退出", flush=True)
+        break
 app.close()

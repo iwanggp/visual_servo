@@ -11,7 +11,7 @@
 
 def Xform "World" (
     customData = {
-        string "说明" = "一般情况，PBVS control（位姿用真值）。事后播放数值仿真算好的相机轨迹，不是用渲染图像做闭环。"
+        string note = "general case, PBVS control (true pose). Replay of a precomputed trajectory from sim/pbvs_points.py; rendered images are NOT fed back into the controller."
     }
 )
 {
