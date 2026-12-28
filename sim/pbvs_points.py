@@ -87,7 +87,7 @@ def run(R0, t0, law, depth="true", pose="true", focal_scale=1.0, noise_px=0.0, s
     # 示教得到的目标：把相机放在目标处，用同一台（标定有偏差的）相机看一眼
     xy_goal_taught = XY_GOAL / focal_scale
     pose_goal_taught = estimate_pose(xy_goal_taught)
-    log = {k: [] for k in ("xy", "pos", "vel", "err", "pos_err", "ang_err")}
+    log = {k: [] for k in ("xy", "pos", "rot", "vel", "err", "pos_err", "ang_err")}
     for _ in range(STEPS):
         P = to_cam(R, t, SQUARE)
         if np.any(P[:, 2] <= 0.01):
@@ -108,6 +108,7 @@ def run(R0, t0, law, depth="true", pose="true", focal_scale=1.0, noise_px=0.0, s
         R_rel, t_rel = pbvs.relative_pose(R, t, R_GOAL, T_GOAL)  # 真实的位姿偏差，只用来评价
         log["xy"].append(xy)
         log["pos"].append(t.copy())
+        log["rot"].append(R.copy())   # 相机姿态，给 sim/bake_usd.py 导出动画用
         log["vel"].append(vel)
         log["err"].append(e)
         log["pos_err"].append(np.linalg.norm(t_rel))
