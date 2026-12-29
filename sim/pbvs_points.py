@@ -246,7 +246,7 @@ def main():
 
     # 先确认：这里的 IBVS 和阶段 2 的脚本跑出来一模一样，PnP 在没有偏差时能还原真值位姿
     for R0, t0 in ((R_gen, t_gen), (R_rotz, t_rotz)):
-        ref, mine = stage2.run(R0, t0, "true"), run(R0, t0, "ibvs")
+        (ref, _), mine = stage2.run(R0, t0, "true"), run(R0, t0, "ibvs")   # 阶段 2 的 run() 现在多返回一个提前结束的原因
         assert np.array_equal(ref["pos"], mine["pos"]) and np.array_equal(ref["xy"], mine["xy"])
         R_est, t_est = estimate_pose(ibvs.project(to_cam(R0, t0, SQUARE)))
         assert np.allclose(R_est, R0.T, atol=1e-6) and np.allclose(t_est, -R0.T @ t0, atol=1e-6)
